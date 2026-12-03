@@ -1,0 +1,27 @@
+# Nix build output links (at any depth)
+result
+result-*
+
+# Temporary build and test artifacts
+/build/
+/dist/
+/tmp/
+/temp/
+coverage/
+.coverage
+.pytest_cache/
+__pycache__/
+*.pyc
+node_modules/
+*.log
+*.tmp
+*.temp
+
+# Editor swaps and backups
+*.swp
+*.swo
+*~
+*.bak
+*.bkp
+\#*\#
+.\#*
