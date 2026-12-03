@@ -1,6 +1,6 @@
 # Pi coding agent
 
-Local package for Pi 1.7.0 from [earendil-works/pi](https://github.com/earendil-works/pi).
+Local package for Pi 1.8.0 from [earendil-works/pi](https://github.com/earendil-works/pi).
 
 `package.nix` uses `buildNpmPackage` with the coding-agent workspace. It restores
 provider model data from the matching `@earendil-works/pi-ai` npm archive and
@@ -9,24 +9,38 @@ the output. The `pi` wrapper adds ripgrep and fd to PATH and defaults
 `PI_SKIP_VERSION_CHECK=1` and `PI_TELEMETRY=0` (environment overrides are allowed).
 An install check runs `pi --version`.
 
-## Update
+## Manual update
 
-1. Check [upstream releases](https://github.com/earendil-works/pi/releases).
-2. Update `version` and fetch the new source and model-data hashes:
+Run the commands from this directory. Nix and a working `<nixpkgs>` are required.
+
+1. Choose a version from [upstream releases](https://github.com/earendil-works/pi/releases)
+   and set `version` in `package.nix` (without the `v` prefix).
+2. Fetch the two archive hashes, using the same version:
 
    ```sh
-   version=1.7.0
+   version=1.8.0
    nix store prefetch-file --json --unpack \
      "https://github.com/earendil-works/pi/archive/refs/tags/v${version}.tar.gz"
    nix store prefetch-file --json \
      "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-${version}.tgz"
    ```
 
-3. Set `src.hash` to the unpacked hash and `modelData.hash` to the flat file
-   hash. Set `npmDepsHash` to `lib.fakeHash`, build once, and replace it with
-   the reported actual dependency hash. Rebuild with the real hash.
-4. Review upstream changes to workspaces, model data and build scripts.
-   The expression also exposes `nix-update-script` with `--custom-dep modelData`.
+3. Copy the `hash` field from each JSON result into `package.nix`:
+   - First command → `src.hash` (unpacked source tree).
+   - Second command → `modelData.hash` (archive file, without unpacking).
+4. Temporarily set `npmDepsHash = lib.fakeHash;` and run:
+
+   ```sh
+   nix-build -E 'with import <nixpkgs> {}; callPackage ./package.nix {}'
+   ```
+
+   A hash mismatch for `pi-coding-agent-<version>-npm-deps` is expected.
+   Copy its `got: sha256-...` value into `npmDepsHash` as a quoted string,
+   replacing `lib.fakeHash`. Other errors must be investigated, not treated
+   as hash updates.
+5. Run the build and validation commands below again with the real hash.
+   Update the version examples in this README too. Review upstream workspace,
+   model-data and build-script changes if the existing recipe stops working.
 
 ## Build and validate
 
