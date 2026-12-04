@@ -1,0 +1,36 @@
+From 4d2494dfeef802f3765add433a7c24ac84571137 Mon Sep 17 00:00:00 2001
+From: nicm <nicm@openbsd.org>
+Date: Mon, 5 Oct 2026 15:52:25 +0000
+Subject: [PATCH] Fix mouse drag selection on the top and bottom lines in vi
+ mode, GitHub issue 5667 from David Schweikert.
+
+---
+ window-copy.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/window-copy.c b/window-copy.c
+index c6126de38d..8572a100f5 100644
+--- a/window-copy.c
++++ b/window-copy.c
+@@ -6506,7 +6506,9 @@ window_copy_cursor_up(struct window_mode_entry *wme, int scroll_only)
+ 	if (data->lineflag == LINE_SEL_LEFT_RIGHT && oy == data->sely)
+ 		window_copy_other_end(wme);
+ 
+-	if (scroll_only && options_get_number(oo, "mode-keys") == MODEKEY_VI) {
++	/* In vi mode, keep cursor on the same line unless dragging. */
++	if (scroll_only && data->cursordrag == CURSORDRAG_NONE &&
++	    options_get_number(oo, "mode-keys") == MODEKEY_VI) {
+ 		if (data->cy < screen_size_y(s) - 1)
+ 			window_copy_update_cursor(wme, data->cx, data->cy + 1);
+ 	}
+@@ -6586,7 +6588,9 @@ window_copy_cursor_down(struct window_mode_entry *wme, int scroll_only)
+ 	if (data->lineflag == LINE_SEL_RIGHT_LEFT && oy == data->endsely)
+ 		window_copy_other_end(wme);
+ 
+-	if (scroll_only && options_get_number(oo, "mode-keys") == MODEKEY_VI) {
++	/* In vi mode, keep cursor on the same line unless dragging. */
++	if (scroll_only && data->cursordrag == CURSORDRAG_NONE &&
++	    options_get_number(oo, "mode-keys") == MODEKEY_VI) {
+ 		if (data->cy > 0)
+ 			window_copy_update_cursor(wme, data->cx, data->cy - 1);
+ 	}

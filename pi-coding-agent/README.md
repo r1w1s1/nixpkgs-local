@@ -2,12 +2,44 @@
 
 Local package for Pi 1.8.0 from [earendil-works/pi](https://github.com/earendil-works/pi).
 
-`package.nix` uses `buildNpmPackage` with the coding-agent workspace. It restores
-provider model data from the matching `@earendil-works/pi-ai` npm archive and
-runs `npm run build:offline`. Runtime workspace dependencies are copied into
-the output. The `pi` wrapper adds ripgrep and fd to PATH and defaults
-`PI_SKIP_VERSION_CHECK=1` and `PI_TELEMETRY=0` (environment overrides are allowed).
-An install check runs `pi --version`.
+`package.nix` inherits `pkgs.pi-coding-agent` through `overrideAttrs` instead of
+copying its full build definition. The supplied nixpkgs provides dependencies,
+offline model-data extraction and build hooks, runtime workspace installation,
+install checks, metadata and the update script. An install check runs
+`pi --version`.
+
+## Local overrides
+
+- Pin version **1.8.0**, its GitHub source hash and its npm dependency hash.
+- Supply provider model data from the matching `@earendil-works/pi-ai` npm archive.
+- Refresh the inherited `npmDeps` derivation's name, source and output hash.
+  In the audited nixpkgs revision, changing `npmDepsHash` with `overrideAttrs`
+  alone leaves this precomputed cache on Pi 1.7.0.
+
+Both `postPatch` and `postFixup` are inherited directly. The Jiti hook's source
+substitution still matches Pi 1.8.0 and selects a persistent cache under
+`$XDG_CACHE_HOME/pi/jiti` (or `~/.cache/pi/jiti`); `JITI_FS_CACHE=false` disables
+it. The inherited wrapper adds ripgrep and fd to PATH and defaults
+`PI_SKIP_VERSION_CHECK=1`, allowing environment overrides.
+
+There is no local telemetry customization. Pi removed install/update reporting,
+its setting and `PI_TELEMETRY` in [1.7.0](https://github.com/earendil-works/pi/releases/tag/v1.7.0);
+1.8.0 retains that removal. The separate telemetry libraries used for tracing
+are not the removed install/update reporting feature.
+
+## Compatibility with nixpkgs updates
+
+This repository does not pin nixpkgs. The override was compared against revision
+`c555305170f8bdcc9d420912c04cdf3d6d61d08c`, which packages Pi 1.7.0. Inherited
+packaging changes are not guaranteed to support the locally pinned Pi 1.8.0.
+When changing nixpkgs, review its Pi recipe, particularly Node/npm dependencies,
+workspace-copy lists, model-data layout and offline build commands.
+
+Review inherited `postPatch` and `postFixup` changes as well as the dependency
+cache: confirm `npmDeps` uses the local source and hash, and compatible patch
+hooks. The Jiti substitution uses `--replace-fail`, so source changes require
+review rather than silently skipping the patch. Build and smoke-test after
+nixpkgs updates; successful evaluation alone does not establish compatibility.
 
 ## Manual update
 
