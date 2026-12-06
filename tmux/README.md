@@ -1,112 +1,80 @@
-# tmux: vi-mode mouse autoscroll fix
+# tmux 3.8 — Mouse Autoscroll Fixes
 
-Local backport for nixpkgs' tmux 3.8, using `overrideAttrs`. The original
-source, version, dependencies, build checks and metadata remain unchanged;
-`fix-vi-mouse-autoscroll.patch` is appended to any existing patches.
+Two source patches for tmux-owned mouse selection in copy mode. The Nix recipe
+extends the existing package's patch list; it does not pin the tmux version.
 
-## Bug and rationale
+## Bugs and patch order
 
-In vi copy mode, holding a mouse selection at the first or last text row should
-continuously scroll and extend the selection without further mouse movement.
-Tmux already has a 50 ms drag timer, but 3.8's vi-specific cursor anchoring moves
-the selection cursor away from the edge, stopping the timer's scrolling.
+Apply these patches to tmux 3.8 in this order, as listed in `package.nix`:
 
-The upstream fix skips that anchoring adjustment while a selection is being
-dragged. It fixes both directions without changing vi keyboard bindings, mouse
-ownership, clipboard handling or wheel scrolling. No plugins are needed.
+1. `fix-vi-mouse-autoscroll.patch` — [upstream #5667](https://github.com/tmux/tmux/pull/5667).
+   Vi-mode scrolling anchors the cursor to its history line, disrupting edge
+   selection and autoscroll. Skip that adjustment while dragging.
+2. `fix-mouse-drag-autoscroll.patch` — [upstream #5982](https://github.com/tmux/tmux/pull/5982).
+   Horizontal edge motion can cancel an active scroll timer without rearming it.
+   Preserve the pending timer and its deadline without changing when scrolling starts.
 
-This affects tmux-owned selections. Fullscreen Pi owns its own selection and
-transcript scrolling; this patch does not change Pi's mouse handling.
+## NixOS
 
-## Upstream and patch verification
+Use a nixpkgs revision providing tmux 3.8. Keep this directory as `./tmux` beside
+your NixOS configuration and merge the following into it:
 
-- [PR #5667](https://github.com/tmux/tmux/pull/5667)
-- [Underlying report #5601](https://github.com/tmux/tmux/issues/5601)
-- [Commit 4d2494dfeef802f3765add433a7c24ac84571137](https://github.com/tmux/tmux/commit/4d2494dfeef802f3765add433a7c24ac84571137)
-- [Original commit patch](https://github.com/tmux/tmux/commit/4d2494dfeef802f3765add433a7c24ac84571137.patch)
-
-The commit metadata and diff were checked against GitHub's commit API. The
-original downloaded patch has SHA-256:
-
-```text
-b6f67bb4b4652b9accbc6a6994f5a4593dc38b74008568d683265f0f8f41cd60
+```nix
+environment.systemPackages = [ (pkgs.callPackage ./tmux/package.nix {}) ];
 ```
 
-The local backport omits only the OpenBSD revision-header hunk: upstream's
-parent has revision 1.432, whereas the 3.8 release has 1.431. Both behavioral
-hunks are unchanged; the patch summary is adjusted accordingly. It applies
-without fuzz, with a one-line offset. The checksum above identifies the
-original upstream download, not the adapted local file.
-
-## Build and validate
-
-Run from this directory, using the same nixpkgs as the NixOS configuration:
+Build separately from this directory before integrating or activating:
 
 ```sh
-nixfmt --check package.nix
 nix-build -E 'with import <nixpkgs> {}; callPackage ./package.nix {}'
 ./result/bin/tmux -V
 ```
 
-The inherited package install check verifies version 3.8. To inspect the
-behavior manually without touching existing sessions or the system clipboard:
+Use `sudo nixos-rebuild build`, then review before `sudo nixos-rebuild switch`.
+Existing tmux servers keep their old binary; preserve work before replacing them.
+
+## Other systems
+
+From an unpacked tmux 3.8 release tree, with its build dependencies installed:
 
 ```sh
-socket_dir=$(mktemp -d /tmp/tmux-autoscroll.XXXXXX)
-./result/bin/tmux -S "$socket_dir/socket" -f /dev/null \
-  new-session -d -s autoscroll -x 80 -y 24 \
-  'i=1; while [ "$i" -le 1000 ]; do printf "line-%04d\n" "$i"; i=$((i+1)); done; exec sleep 600'
-./result/bin/tmux -S "$socket_dir/socket" set -g mouse on
-./result/bin/tmux -S "$socket_dir/socket" set -w -g mode-keys vi
-./result/bin/tmux -S "$socket_dir/socket" set -s set-clipboard off
-./result/bin/tmux -S "$socket_dir/socket" set -s copy-command ''
-./result/bin/tmux -S "$socket_dir/socket" attach-session -t autoscroll
+patch -p1 < /path/to/patches/fix-vi-mouse-autoscroll.patch
+patch -p1 < /path/to/patches/fix-mouse-drag-autoscroll.patch
+./configure && make
 ```
 
-Drag-select upward and hold the pointer on the first text row, keeping the
-button pressed. Scrolling should continue while the pointer is stationary.
-Repeat at the last text row after scrolling back into history. Do not hold the
-pointer on the status bar or outside the pane. Detach with Ctrl+b d, then stop
-only this isolated server:
+## Manual reproduction and validation
+
+From a terminal outside tmux, start an isolated server using the built binary:
 
 ```sh
-./result/bin/tmux -S "$socket_dir/socket" kill-server
-rmdir "$socket_dir"
+TMUX_BIN=./result/bin/tmux # Use ./tmux for the non-Nix build.
+tmp=$(mktemp -d)
+t() { TMUX_TMPDIR="$tmp" "$TMUX_BIN" -L mouse-debug -f /dev/null "$@"; }
+t new-session -d -s autoscroll
+t set -g mouse on
+t set -g status off
+t set -w mode-keys vi
+t attach -t autoscroll
 ```
 
-Automated PTY regression checks against stock and patched 3.8 verified both
-edges in vi mode. Over a 0.6-second interval without mouse events, stock scrolled
-zero additional lines and the patched build scrolled 12 in each direction.
-Mouse release also copied to a private test file and exited copy mode using
-`copy-pipe-and-cancel`; the system clipboard was not modified.
+Inside it, run `awk 'BEGIN { for (i=1; i<=2000; i++) printf "%04d %070d\n", i, 0 }'`.
+Drag upward to the first text row and hold: scrolling should continue. While
+holding the button, move horizontally along that row within the printed text,
+then stop moving: scrolling should continue until the history boundary.
+Use `Ctrl+b [` and Page Up to enter history; repeat at the last row. Release stops scrolling.
+Repeat in emacs mode (`Ctrl+b :`, then `set-window-option mode-keys emacs`).
+Short lines can mask the horizontal-motion bug.
+Detach with Ctrl+b d, then run `t kill-server; rm -r "$tmp"` in the original shell.
 
-## NixOS integration
+## Verified results and removal
 
-Following the existing local-package convention, add this binding to the
-`let` block in `/etc/nixos/configuration.nix`:
+The unchanged upstream regression fails before the timer fix and passes after it
+(three focused runs); the existing selection-scroll control also passes.
+The edge/mode/line-length matrix passed 24/24 trials; the 3.8 backport was manually
+validated. The earlier full suite recorded 370 passes and 10 failures per build;
+follow-up checks identified harness, missing-PNG-support and shell-title issues.
+Custom emacs release bindings retaining copy mode may keep autoscrolling.
 
-```nix
-tmux = pkgs.callPackage /home/r1w1s1/projects/personal/nixpkgs-local/tmux/package.nix { };
-```
-
-Keep the existing `tmux` entry in `environment.systemPackages = with pkgs; [...]`.
-The lexical binding selects this package without a global overlay.
-
-```sh
-sudo nixos-rebuild build
-```
-
-Inspect the build before separately approving activation. Building does not
-replace an already-running tmux server. Even after activation, existing servers
-continue using their original executable; do not kill them or assume attached
-clients have upgraded the server. Keep using a separate socket for testing.
-
-## Removal criteria
-
-Remove this override only after the supplied nixpkgs tmux source or patches
-include the fix (or an equivalent), and isolated tests pass at both edges with
-`mode-keys vi`. A newer version number alone is not sufficient evidence.
-
-Remove the local `tmux` binding from the NixOS configuration, leaving the system
-package entry unchanged, then build and validate the stock package before
-activation. Do not reapply this patch to a source that already contains it.
+Remove each patch once an equivalent fix is packaged; drop the override once both
+are included. Verify both edges/modes; a newer version number alone is insufficient.
