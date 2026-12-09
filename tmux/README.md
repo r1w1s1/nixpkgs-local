@@ -76,5 +76,17 @@ validated. The earlier full suite recorded 370 passes and 10 failures per build;
 follow-up checks identified harness, missing-PNG-support and shell-title issues.
 Custom emacs release bindings retaining copy mode may keep autoscrolling.
 
+### tmux 3.8a release check
+
+Neither fix is included in the upstream 3.8a release tarball. Both patches pass
+`patch --dry-run --batch --forward -p1` against its unchanged source, with only
+line offsets. This is a source/applicability check, not a build or runtime test.
+Evidence: `/home/r1w1s1/projects/pi-projects/tmux-3.8a-patch-check/`
+contains the release archive and extracted source. Release:
+https://github.com/tmux/tmux/releases/tag/3.8a.
+
+Keep both patches. Before moving this override to nixpkgs providing 3.8a, build
+it and repeat the manual edge/mode checks above.
+
 Remove each patch once an equivalent fix is packaged; drop the override once both
 are included. Verify both edges/modes; a newer version number alone is insufficient.
